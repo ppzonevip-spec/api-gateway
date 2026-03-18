@@ -1,0 +1,143 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email          String    @unique @db.VarChar(255)
+  password_hash  String    @db.VarChar(255)
+  display_name   String?   @db.VarChar(100)
+  phone          String?   @db.VarChar(20)
+  email_verified Boolean   @default(false)
+  status         String    @default("active") @db.VarChar(20)
+  created_at     DateTime  @default(now()) @db.Timestamptz
+  updated_at     DateTime  @updatedAt @db.Timestamptz
+
+  gateways            Gateway[]
+  api_keys            ApiKey[]
+  email_verifications EmailVerification[]
+  refresh_tokens      RefreshToken[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model EmailVerification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token      String    @unique @db.VarChar(64)
+  type       String    @db.VarChar(30)
+  expires_at DateTime  @db.Timestamptz
+  used_at    DateTime? @db.Timestamptz
+  created_at DateTime  @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@map("email_verifications")
+}
+
+model RefreshToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique @db.VarChar(255)
+  expires_at DateTime  @db.Timestamptz
+  revoked_at DateTime? @db.Timestamptz
+  created_at DateTime  @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([token_hash])
+  @@index([user_id])
+  @@map("refresh_tokens")
+}
+
+model Gateway {
+  id                           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                      String   @db.Uuid
+  name                         String   @db.VarChar(100)
+  slug                         String   @unique @db.VarChar(60)
+  description                  String?
+  upstream_url                 String   @db.VarChar(500)
+  path_prefix                  String   @default("/") @db.VarChar(200)
+  allowed_methods              String[] @default(["GET", "POST", "PUT", "DELETE", "PATCH"])
+  inject_headers               Json     @default("{}")
+  default_rate_limit_per_minute Int     @default(60)
+  default_rate_limit_per_day   Int      @default(10000)
+  status                       String   @default("active") @db.VarChar(20)
+  created_at                   DateTime @default(now()) @db.Timestamptz
+  updated_at                   DateTime @updatedAt @db.Timestamptz
+
+  user             User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  api_keys         ApiKey[]
+  webhook_configs  WebhookConfig[]
+
+  @@index([user_id])
+  @@index([slug])
+  @@map("gateways")
+}
+
+model ApiKey {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  gateway_id            String    @db.Uuid
+  user_id               String    @db.Uuid
+  key_hash              String    @unique @db.VarChar(255)
+  key_prefix            String    @db.VarChar(20)
+  label                 String?   @db.VarChar(100)
+  customer_email        String?   @db.VarChar(255)
+  rate_limit_per_minute Int?
+  rate_limit_per_day    Int?
+  expires_at            DateTime? @db.Timestamptz
+  status                String    @default("active") @db.VarChar(20)
+  last_used_at          DateTime? @db.Timestamptz
+  created_at            DateTime  @default(now()) @db.Timestamptz
+  updated_at            DateTime  @updatedAt @db.Timestamptz
+
+  gateway Gateway @relation(fields: [gateway_id], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([gateway_id])
+  @@index([user_id])
+  @@index([key_hash])
+  @@map("api_keys")
+}
+
+model WebhookConfig {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  gateway_id String   @db.Uuid
+  url        String   @db.VarChar(500)
+  secret     String   @db.VarChar(255)
+  events     String[] @default(["key.created", "key.revoked"])
+  status     String   @default("active") @db.VarChar(20)
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  gateway    Gateway            @relation(fields: [gateway_id], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([gateway_id])
+  @@map("webhook_configs")
+}
+
+model WebhookDelivery {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  webhook_id      String    @db.Uuid
+  event           String    @db.VarChar(50)
+  payload         Json
+  response_status Int?      @db.SmallInt
+  response_body   String?
+  attempt_count   Int       @default(1) @db.SmallInt
+  status          String    @default("pending") @db.VarChar(20)
+  next_retry_at   DateTime? @db.Timestamptz
+  created_at      DateTime  @default(now()) @db.Timestamptz
+
+  webhook WebhookConfig @relation(fields: [webhook_id], references: [id], onDelete: Cascade)
+
+  @@map("webhook_deliveries")
+}

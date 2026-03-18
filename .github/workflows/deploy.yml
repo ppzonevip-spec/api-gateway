@@ -1,0 +1,47 @@
+name: Deploy to Server
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          script: |
+            set -e
+            cd /opt/api-gateway
+
+            # 拉取最新代码
+            git pull origin main
+
+            # 安装依赖
+            pnpm install --frozen-lockfile
+
+            # 构建 shared
+            pnpm --filter @api-gateway/shared build
+
+            # 生成 Prisma client
+            pnpm --filter @api-gateway/portal-api prisma generate
+
+            # 执行数据库迁移
+            pnpm --filter @api-gateway/portal-api prisma migrate deploy
+
+            # 构建后端
+            pnpm --filter @api-gateway/portal-api build
+            pnpm --filter @api-gateway/gateway-proxy build
+
+            # 构建前端
+            pnpm --filter @api-gateway/portal build
+
+            # PM2 重启
+            pm2 reload ecosystem.config.cjs --update-env
+
+            echo "Deploy completed at $(date)"
